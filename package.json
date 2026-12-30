@@ -1,0 +1,13 @@
+{
+  "name": "inventario-casa-finca",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PWA en HTML/CSS/JS vanilla para llevar el inventario de Casa y Finca en tiempo real con Firebase Firestore y comandos de voz interpretados por Gemini en Vercel.",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "dev": "npx vercel dev",
+    "deploy": "npx vercel --prod"
+  }
+}

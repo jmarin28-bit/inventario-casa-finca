@@ -1,0 +1,39 @@
+rules_version = '2';
+
+// Reglas de Firestore para uso personal/familiar sin login.
+// Restringe escrituras únicamente a la estructura de ubicaciones ("casa" y "finca")
+// y a las 3 categorías válidas con validación de tipos en los campos de producto.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /ubicaciones/{ubicacionId} {
+      allow read: if ubicacionId in ['casa', 'finca'];
+      allow write: if ubicacionId in ['casa', 'finca'];
+
+      match /{categoriaId}/{productoId} {
+        allow read: if ubicacionId in ['casa', 'finca']
+                    && categoriaId in ['nevera', 'mercado_grano', 'mercado_plaza'];
+
+        allow create, update: if ubicacionId in ['casa', 'finca']
+                    && categoriaId in ['nevera', 'mercado_grano', 'mercado_plaza']
+                    && request.resource.data.nombre is string
+                    && request.resource.data.nombre.size() > 0
+                    && request.resource.data.nombre.size() <= 100
+                    && request.resource.data.cantidad_actual is number
+                    && request.resource.data.cantidad_actual >= 0
+                    && request.resource.data.unidad is string
+                    && request.resource.data.unidad.size() > 0
+                    && request.resource.data.unidad.size() <= 30
+                    && request.resource.data.cantidad_minima is number
+                    && request.resource.data.cantidad_minima >= 0;
+
+        allow delete: if ubicacionId in ['casa', 'finca']
+                    && categoriaId in ['nevera', 'mercado_grano', 'mercado_plaza'];
+      }
+    }
+
+    // Bloquear cualquier otra colección fuera del inventario
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
