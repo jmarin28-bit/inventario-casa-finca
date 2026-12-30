@@ -9,12 +9,13 @@
  * para que puedas probar toda la interfaz sin errores.
  */
 export const firebaseConfig = {
-  apiKey: 'TU_API_KEY',
-  authDomain: 'TU_PROYECTO.firebaseapp.com',
-  projectId: 'TU_PROYECTO',
-  storageBucket: 'TU_PROYECTO.firebasestorage.app',
-  messagingSenderId: 'TU_MESSAGING_SENDER_ID',
-  appId: 'TU_APP_ID'
+  apiKey: 'AIzaSyBJ8DoBLoZUDEJQ5NdMqO20ALaRzPbMMzE',
+  authDomain: 'inventario-casa-finca.firebaseapp.com',
+  projectId: 'inventario-casa-finca',
+  storageBucket: 'inventario-casa-finca.firebasestorage.app',
+  messagingSenderId: '278685933174',
+  appId: '1:278685933174:web:a3f02b87bfb74a2304c957',
+  measurementId: 'G-GZXM44FG2K'
 };
 
 export function isFirebaseConfigured() {
