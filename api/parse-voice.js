@@ -1,11 +1,10 @@
-const { normalizeText } = (() => ({
-  normalizeText: (str) =>
-    String(str || '')
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .trim()
-}))();
+function normalizeText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
 
 const VALID_UBICACIONES = new Set(['casa', 'finca']);
 const VALID_CATEGORIAS = new Set(['nevera', 'mercado_grano', 'mercado_plaza']);
@@ -28,9 +27,25 @@ Reglas estrictas:
    - "consumo": cuando dicen "usé", "gastamos", "saqué", "me comí", "consumí", "gasté", "quitar", "restar". "cantidad" es el número consumido (si no dicen número, usa 1).
    - "fijar": cuando dicen "quedan X", "hay X", "dejé en X", "tengo X". "cantidad" es el valor exacto X.
 6. Una sola frase puede incluir varios productos (ej. "compré 10 huevos y se acabó el arroz"). Devuelve una operación por cada producto mencionado.
-7. Si la frase no tiene sentido como movimiento de inventario, devuelve "operaciones": [] y explica brevemente en "resumen".`;
+7. Si la frase no tiene sentido como movimiento de inventario, devuelve "operaciones": [] y explica brevemente en "resumen".
+8. Responde EXCLUSIVAMENTE con un objeto JSON válido con esta estructura exacta (sin markdown ni texto extra):
+{
+  "operaciones": [
+    {
+      "producto_id": "id existente o null",
+      "nombre": "Nombre del producto",
+      "categoria": "nevera | mercado_grano | mercado_plaza",
+      "ubicacion": "casa | finca",
+      "tipo": "consumo | reabasto | agotado | fijar",
+      "cantidad": 1,
+      "unidad": "und",
+      "es_nuevo": false
+    }
+  ],
+  "resumen": "Resumen corto en español"
+}`;
 
-const RESPONSE_SCHEMA = {
+const GEMINI_RESPONSE_SCHEMA = {
   type: 'OBJECT',
   properties: {
     operaciones: {
@@ -82,7 +97,8 @@ function sanitizeOperations(rawOps, fallbackUbicacion) {
             : 1;
 
       return {
-        producto_id: typeof op.producto_id === 'string' && op.producto_id.trim() ? op.producto_id.trim() : null,
+        producto_id:
+          typeof op.producto_id === 'string' && op.producto_id.trim() ? op.producto_id.trim() : null,
         nombre: op.nombre.trim(),
         categoria,
         ubicacion,
@@ -92,6 +108,154 @@ function sanitizeOperations(rawOps, fallbackUbicacion) {
         es_nuevo: Boolean(op.es_nuevo)
       };
     });
+}
+
+function parseJsonResponse(rawText) {
+  const trimmed = String(rawText || '').trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const cleaned = trimmed
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/```\s*$/i, '')
+      .trim();
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    }
+    throw new Error('Respuesta JSON inválida del modelo.');
+  }
+}
+
+async function callOpenAICompatible({ providerName, endpoint, apiKey, model, userPrompt, extraHeaders = {} }) {
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+      ...extraHeaders
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.1,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: SYSTEM_INSTRUCTION },
+        { role: 'user', content: userPrompt }
+      ]
+    })
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    const err = new Error(`${providerName} respondió HTTP ${res.status}`);
+    err.status = res.status;
+    err.details = errText;
+    throw err;
+  }
+
+  const data = await res.json();
+  const rawText = data?.choices?.[0]?.message?.content;
+  if (!rawText) {
+    throw new Error(`${providerName} devolvió una respuesta vacía.`);
+  }
+
+  return parseJsonResponse(rawText);
+}
+
+async function callGemini({ apiKey, model, userPrompt }) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey
+    },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: SYSTEM_INSTRUCTION }]
+      },
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: userPrompt }]
+        }
+      ],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+        responseSchema: GEMINI_RESPONSE_SCHEMA
+      }
+    })
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    const err = new Error(`Gemini respondió HTTP ${res.status}`);
+    err.status = res.status;
+    err.details = errText;
+    throw err;
+  }
+
+  const data = await res.json();
+  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!rawText) {
+    throw new Error('Gemini devolvió una respuesta vacía.');
+  }
+
+  return parseJsonResponse(rawText);
+}
+
+function getConfiguredProviders() {
+  const providers = [];
+
+  if (process.env.GROQ_API_KEY) {
+    providers.push({
+      name: 'groq',
+      call: (userPrompt) =>
+        callOpenAICompatible({
+          providerName: 'Groq',
+          endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+          apiKey: process.env.GROQ_API_KEY,
+          model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+          userPrompt
+        })
+    });
+  }
+
+  if (process.env.OPENROUTER_API_KEY) {
+    providers.push({
+      name: 'openrouter',
+      call: (userPrompt) =>
+        callOpenAICompatible({
+          providerName: 'OpenRouter',
+          endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+          apiKey: process.env.OPENROUTER_API_KEY,
+          model: process.env.OPENROUTER_MODEL || 'openrouter/free',
+          userPrompt,
+          extraHeaders: {
+            'HTTP-Referer': 'https://inventario-casa-finca.vercel.app',
+            'X-Title': 'Despensa Casa y Finca'
+          }
+        })
+    });
+  }
+
+  if (process.env.GEMINI_API_KEY) {
+    providers.push({
+      name: 'gemini',
+      call: (userPrompt) =>
+        callGemini({
+          apiKey: process.env.GEMINI_API_KEY,
+          model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+          userPrompt
+        })
+    });
+  }
+
+  return providers;
 }
 
 module.exports = async function handler(req, res) {
@@ -105,11 +269,12 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: 'METHOD_NOT_ALLOWED', message: 'Usa POST para esta ruta.' });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  const providers = getConfiguredProviders();
+  if (providers.length === 0) {
     return res.status(503).json({
-      error: 'GEMINI_API_KEY_MISSING',
-      message: 'Falta configurar la variable de entorno GEMINI_API_KEY en Vercel.'
+      error: 'AI_API_KEY_MISSING',
+      message:
+        'Falta configurar una API key en Vercel (GROQ_API_KEY, OPENROUTER_API_KEY o GEMINI_API_KEY).'
     });
   }
 
@@ -124,10 +289,11 @@ module.exports = async function handler(req, res) {
     }
 
     if (texto.length > 500) {
-      return res.status(400).json({ error: 'TEXT_TOO_LONG', message: 'La frase es demasiado larga (máximo 500 caracteres).' });
+      return res
+        .status(400)
+        .json({ error: 'TEXT_TOO_LONG', message: 'La frase es demasiado larga (máximo 500 caracteres).' });
     }
 
-    // Enviar catálogo compacto para que Gemini haga coincidencia exacta con productos existentes
     const catalogoCompacto = productos.map((p) => ({
       id: p.id,
       ubicacion: p.ubicacion,
@@ -137,69 +303,39 @@ module.exports = async function handler(req, res) {
       cantidad_actual: p.cantidad_actual
     }));
 
-    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-
     const userPrompt = JSON.stringify({
       ubicacionActual,
       frase: texto,
       productos: catalogoCompacto
     });
 
-    const geminiRes = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: SYSTEM_INSTRUCTION }]
-        },
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: userPrompt }]
-          }
-        ],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-          responseSchema: RESPONSE_SCHEMA
-        }
-      })
-    });
+    let parsed = null;
+    let usedProvider = null;
+    const errors = [];
 
-    if (!geminiRes.ok) {
-      const errText = await geminiRes.text();
-      console.error('[parse-voice] Gemini API error:', geminiRes.status, errText);
-      return res.status(502).json({
-        error: 'GEMINI_UPSTREAM_ERROR',
-        message: 'Gemini no pudo procesar la frase en este momento. Intenta de nuevo.'
-      });
+    for (const provider of providers) {
+      try {
+        parsed = await provider.call(userPrompt);
+        usedProvider = provider.name;
+        break;
+      } catch (err) {
+        console.error(`[parse-voice] Error en ${provider.name}:`, err.status || '', err.message, err.details || '');
+        errors.push({ provider: provider.name, status: err.status || 500 });
+      }
     }
 
-    const geminiData = await geminiRes.json();
-    const rawText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-    if (!rawText) {
-      return res.status(502).json({
-        error: 'GEMINI_EMPTY_RESPONSE',
-        message: 'No se recibió una interpretación válida de Gemini.'
+    if (!parsed) {
+      const rateLimited = errors.every((e) => e.status === 429);
+      return res.status(rateLimited ? 429 : 502).json({
+        error: rateLimited ? 'AI_RATE_LIMITED' : 'AI_UPSTREAM_ERROR',
+        message: rateLimited
+          ? 'El servicio de IA está saturado temporalmente. Intenta de nuevo en unos segundos.'
+          : 'No se pudo interpretar la frase con el proveedor de IA configurado. Revisa tu API key en Vercel.'
       });
-    }
-
-    let parsed;
-    try {
-      parsed = JSON.parse(rawText);
-    } catch {
-      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
-      parsed = JSON.parse(cleaned);
     }
 
     const operaciones = sanitizeOperations(parsed.operaciones, ubicacionActual);
 
-    // Doble chequeo: si Gemini devolvió producto_id, verificar que exista en el catálogo enviado
     const validIds = new Set(catalogoCompacto.map((p) => `${p.ubicacion}:${p.id}`));
     for (const op of operaciones) {
       if (op.producto_id && !validIds.has(`${op.ubicacion}:${op.producto_id}`)) {
@@ -211,6 +347,7 @@ module.exports = async function handler(req, res) {
     }
 
     return res.status(200).json({
+      provider: usedProvider,
       operaciones,
       resumen:
         typeof parsed.resumen === 'string' && parsed.resumen.trim()

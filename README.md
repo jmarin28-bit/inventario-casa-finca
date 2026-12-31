@@ -66,11 +66,15 @@ export const firebaseConfig = {
 
 ---
 
-## Paso 2: Obtener tu clave de Gemini (`GEMINI_API_KEY`)
+## Paso 2: Configurar la clave de IA (Groq, OpenRouter o Gemini)
 
-1. Abre [Google AI Studio](https://aistudio.google.com/apikey) e inicia sesión con tu cuenta de Google.
-2. Haz clic en **Create API key** y copia la clave generada.
-3. **Nunca pegues esta clave en el frontend ni la subas a GitHub.** Se configura únicamente como variable de entorno en Vercel (y en `.env.local` si pruebas en tu computador).
+La función serverless [`api/parse-voice.js`](./api/parse-voice.js) soporta tres proveedores gratuitos y **cambia automáticamente al siguiente si uno se satura (error 429)**:
+
+1. **Groq (recomendado: ultrarrápido y muy estable):** crea tu clave gratis sin tarjeta en [console.groq.com/keys](https://console.groq.com/keys) y guárdala en Vercel como **`GROQ_API_KEY`**.
+2. **OpenRouter (múltiples modelos `:free`):** crea tu clave gratis en [openrouter.ai/keys](https://openrouter.ai/keys) y guárdala en Vercel como **`OPENROUTER_API_KEY`** (usa `openrouter/free` por defecto).
+3. **Google Gemini:** crea tu clave en [aistudio.google.com/apikey](https://aistudio.google.com/apikey) y guárdala en Vercel como **`GEMINI_API_KEY`**.
+
+> **Nunca pegues ninguna de estas claves en el frontend ni la subas a GitHub.** Se configuran únicamente en **Vercel → Settings → Environment Variables** (y en `.env.local` para pruebas locales). Puedes configurar una sola o combinar varias para respaldo automático.
 
 ---
 

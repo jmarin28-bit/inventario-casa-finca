@@ -633,7 +633,7 @@ function setVoiceBusy(busy) {
   el.btnMicToggle.disabled = busy;
   el.voiceSubmitLabel.textContent = busy ? 'Interpretando…' : 'Aplicar';
   if (busy) {
-    el.micStatus.textContent = 'Interpretando con Gemini…';
+    el.micStatus.textContent = 'Interpretando movimiento…';
   }
 }
 

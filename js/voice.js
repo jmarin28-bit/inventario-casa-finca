@@ -157,8 +157,8 @@ export async function parseVoiceWithGemini({ texto, ubicacionActual, productos, 
     throw new Error(
       payload?.message ||
         (response.status === 503
-          ? 'Falta configurar GEMINI_API_KEY en las variables de entorno de Vercel.'
-          : 'No se pudo interpretar la frase con Gemini.')
+          ? 'Falta configurar GROQ_API_KEY, OPENROUTER_API_KEY o GEMINI_API_KEY en Vercel.'
+          : 'No se pudo interpretar la frase con IA.')
     );
   } catch (err) {
     if (isDemoMode && err instanceof TypeError) {
